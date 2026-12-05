@@ -14,6 +14,7 @@ docker run -d \
   -v "$BASE/data:/data" \
   -e MCP_WHATSAPP_STORE_DIR=/data \
   -e MCP_WHATSAPP_READONLY=1 \
+  -e MCP_WHATSAPP_QUIET=1 \
   -e MCP_WHATSAPP_MAX_SENDS_PER_MINUTE=-1 \
   whatsapp-digest:latest sync-daemon
 

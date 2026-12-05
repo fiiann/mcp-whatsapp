@@ -202,7 +202,9 @@ func (h *Handler) handleMessage(evt *events.Message) {
 	if info.IsFromMe {
 		direction = "→"
 	}
-	h.log.Infof("%s %s %s: %s", info.Timestamp.Format("2006-01-02 15:04:05"), direction, chatJID, preview(ex.content, ex.caption))
+	if !h.cfg.Quiet {
+		h.log.Infof("%s %s %s: %s", info.Timestamp.Format("2006-01-02 15:04:05"), direction, chatJID, preview(ex.content, ex.caption))
+	}
 }
 
 // notifyWebhook POSTs a stored message to the configured webhook URL. Failures
