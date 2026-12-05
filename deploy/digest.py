@@ -224,7 +224,7 @@ def run_codex(prompt: str, out_path: Path) -> tuple[bool, str]:
 
 
 def write_report(cfg: dict, run_id: str, batch: list[dict], body: str, window: tuple[str, str]) -> Path:
-    now = datetime.now(timezone.utc)
+    now = datetime.now().astimezone()
     day = now.strftime("%Y-%m-%d")
     target_dir = REPORTS / day
     target_dir.mkdir(parents=True, exist_ok=True)
