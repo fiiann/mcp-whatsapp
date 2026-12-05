@@ -529,7 +529,7 @@ func (s *Store) ListDigestMessages(ctx context.Context, chatJID, after, before, 
 	where := []string{
 		`chat_jid = ?`,
 		`deleted = 0`,
-		`(TRIM(content) != '' OR TRIM(COALESCE(caption, '')) != '' OR COALESCE(media_type, '') != '')`,
+		`(TRIM(content) != '' OR TRIM(COALESCE(caption, '')) != '')`,
 	}
 	args := []any{chatJID}
 	if after != "" {

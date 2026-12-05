@@ -125,7 +125,7 @@ def fetch_candidates(chat_jid: str, since_ts: int, limit: int) -> list[dict]:
             WHERE m.chat_jid = ?
               AND m.deleted = 0
               AND m.timestamp >= ?
-              AND (TRIM(m.content) != '' OR TRIM(COALESCE(m.caption, '')) != '' OR COALESCE(m.media_type, '') != '')
+              AND (TRIM(m.content) != '' OR TRIM(COALESCE(m.caption, '')) != '')
             ORDER BY m.timestamp ASC, m.rowid ASC
             LIMIT ?
             """,
