@@ -1,0 +1,19 @@
+[Unit]
+Description=WhatsApp group hourly Codex digest
+Documentation=file:///home/ubuntu/whatsapp-digest/README.md
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Group=ubuntu
+Environment=HOME=/home/ubuntu
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 /home/ubuntu/whatsapp-digest/scripts/digest.py
+TimeoutStartSec=15min
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ReadWritePaths=/home/ubuntu/whatsapp-digest /home/ubuntu/.codex

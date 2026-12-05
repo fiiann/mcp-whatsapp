@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the WhatsApp group Codex digest every hour
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=45
+AccuracySec=1m
+
+[Install]
+WantedBy=timers.target

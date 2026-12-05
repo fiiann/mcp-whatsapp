@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/store/sqlstore"
+	"go.mau.fi/whatsmeow/types/events"
 )
 
 const version = "0.1.0"
@@ -27,16 +29,120 @@ func main() {
 	logf := log.New(os.Stderr, "mcp-whatsapp ", 0)
 
 	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "pair" {
-		pairFlags := flag.NewFlagSet("pair", flag.ExitOnError)
-		phone := pairFlags.String("phone", "", "pair by phone number instead of QR code")
-		pairFlags.Parse(args[1:])
-		if err := runPair(cfg, logf, *phone); err != nil {
-			logf.Fatalf("pairing failed: %v", err)
+	if len(args) > 0 {
+		switch args[0] {
+		case "pair":
+			pairFlags := flag.NewFlagSet("pair", flag.ExitOnError)
+			phone := pairFlags.String("phone", "", "pair by phone number instead of QR code")
+			pairFlags.Parse(args[1:])
+			if err := runPair(cfg, logf, *phone); err != nil {
+				logf.Fatalf("pairing failed: %v", err)
+			}
+			return
+		case "sync-daemon":
+			// Long-running collector used by the hourly digest job. It keeps the
+			// local SQLite store current and never speaks MCP.
+			if err := runSyncDaemon(cfg, logf); err != nil {
+				logf.Fatalf("sync daemon stopped: %v", err)
+			}
+			return
+		case "digest-mcp":
+			digestFlags := flag.NewFlagSet("digest-mcp", flag.ExitOnError)
+			group := digestFlags.String("group", "", "group JID to expose (…@g.us)")
+			digestFlags.Parse(args[1:])
+			if err := RunDigestMCP(signalContext(), cfg, *group, logf); err != nil {
+				logf.Fatalf("digest MCP stopped: %v", err)
+			}
+			return
 		}
-		return
 	}
 	runServe(cfg, logf)
+}
+
+// signalContext returns a context cancelled on SIGINT/SIGTERM.
+func signalContext() context.Context {
+	ctx, _ := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	return ctx
+}
+
+// runSyncDaemon keeps one WhatsApp connection alive so the local store is
+// current between hourly digest runs. Read-side consumers open SQLite directly
+// and never create a second live WhatsApp connection.
+func runSyncDaemon(cfg Config, logf *log.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	store, err := OpenStore(cfg.StoreDir)
+	if err != nil {
+		return fmt.Errorf("failed to open store: %v", err)
+	}
+	defer store.Close()
+
+	container, err := sessionContainer(ctx, cfg, logf)
+	if err != nil {
+		return fmt.Errorf("failed to open session store: %v", err)
+	}
+	device, err := container.GetFirstDevice(ctx)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("failed to load device: %v", err)
+		}
+		device = container.NewDevice()
+	}
+
+	client := whatsmeow.NewClient(device, newStderrLogger("whatsmeow", false))
+	handler := &Handler{client: client, store: store, cfg: cfg, log: newStderrLogger("handler", false)}
+	handler.Register()
+
+	if client.Store.ID == nil {
+		return fmt.Errorf("not paired: run `mcp-whatsapp pair` first")
+	}
+
+	var loggedOut atomic.Bool
+	client.AddEventHandler(func(raw any) {
+		if _, ok := raw.(*events.LoggedOut); ok {
+			loggedOut.Store(true)
+		}
+	})
+
+	if err := client.Connect(); err != nil {
+		return fmt.Errorf("failed to connect: %v", err)
+	}
+	defer client.Disconnect()
+	logf.Printf("sync daemon connected as %s; store=%s", client.Store.ID.User, cfg.StoreDir)
+
+	// whatsmeow reconnects automatically. This monitor only exits on logout or
+	// when the connection stays down long enough that a supervisor restart is
+	// the more reliable recovery path.
+	downSince := time.Time{}
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			logf.Printf("sync daemon shutting down")
+			return nil
+		case <-ticker.C:
+			if loggedOut.Load() {
+				return fmt.Errorf("WhatsApp logged this device out; re-pair required")
+			}
+			if client.IsConnected() && client.IsLoggedIn() {
+				if !downSince.IsZero() {
+					logf.Printf("sync daemon reconnected")
+				}
+				downSince = time.Time{}
+				continue
+			}
+			if downSince.IsZero() {
+				downSince = time.Now()
+				logf.Printf("sync daemon connection down; waiting for reconnect")
+				continue
+			}
+			if time.Since(downSince) > 5*time.Minute {
+				return fmt.Errorf("WhatsApp connection down for over 5 minutes")
+			}
+		}
+	}
 }
 
 // runServe runs the MCP stdio server; when a WhatsApp session exists the

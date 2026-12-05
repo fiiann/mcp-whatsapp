@@ -1,0 +1,6 @@
+.git
+store
+*.db
+*.db-shm
+*.db-wal
+mcp-whatsapp
