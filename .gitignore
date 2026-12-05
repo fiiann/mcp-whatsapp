@@ -13,3 +13,5 @@ mcp-whatsapp.exe
 # Go
 *.test
 *.out
+__pycache__/
+*.pyc
