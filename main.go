@@ -210,7 +210,7 @@ func runPair(cfg Config, logf *log.Logger, phone string) error {
 		device = container.NewDevice()
 	}
 
-	client := whatsmeow.NewClient(device, newStderrLogger("whatsmeow", false))
+	client := whatsmeow.NewClient(device, newStderrLogger("whatsmeow", envIsTrue("MCP_WHATSAPP_DEBUG")))
 	if client.Store.ID != nil {
 		logf.Printf("already paired as %s; nothing to do", client.Store.ID.User)
 		return nil
@@ -241,6 +241,7 @@ func runPair(cfg Config, logf *log.Logger, phone string) error {
 		fmt.Fprintln(os.Stderr, "Scan this QR code with WhatsApp: Settings > Linked Devices > Link a Device")
 	}
 
+	qrCount := 0
 	for evt := range qrChan {
 		switch {
 		case evt == whatsmeow.QRChannelSuccess:
@@ -260,6 +261,10 @@ func runPair(cfg Config, logf *log.Logger, phone string) error {
 			return fmt.Errorf("paired but the post-pair reconnect did not settle; run `mcp-whatsapp pair` again")
 		case evt.Event == "code":
 			if phone == "" {
+				qrCount++
+				fmt.Fprintf(os.Stderr, "\033[2J\033[H")
+				fmt.Fprintf(os.Stderr, "QR #%d generated at %s — scan the NEWEST code below (each expires in ~20s).\n", qrCount, time.Now().Format("15:04:05"))
+				fmt.Fprintln(os.Stderr, "Tip: use a dark terminal background, full-screen window, font ~12pt. If scanning keeps failing, use ./scripts/pair-phone.sh +<number>.")
 				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stderr)
 				fmt.Fprintln(os.Stderr, "(waiting for scan…)")
 			}
