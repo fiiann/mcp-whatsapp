@@ -87,7 +87,12 @@ def open_state() -> sqlite3.Connection:
     STATE.mkdir(parents=True, exist_ok=True)
     os.chmod(STATE, 0o700)
     db = sqlite3.connect(STATE_DB)
+    os.chmod(STATE_DB, 0o600)
     db.execute("PRAGMA journal_mode=WAL")
+    for suffix in ("-wal", "-shm"):
+        sidecar = Path(str(STATE_DB) + suffix)
+        if sidecar.exists():
+            os.chmod(sidecar, 0o600)
     db.execute("""
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)
     """)
@@ -293,6 +298,13 @@ def main() -> int:
     except BlockingIOError:
         log("previous digest run still active; skipping")
         return 0
+
+    # A killed run can leave a prompt/output file containing message content.
+    for stale in STATE.glob(".hermes-out-*"):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
 
     cfg = load_config()
     if not sync_daemon_running():
