@@ -1,8 +1,8 @@
 # Hourly WhatsApp digest (this VPS)
 
-Private, read-only digest of one WhatsApp group, summarized by the VPS Codex CLI
-(ChatGPT subscription, `gpt-6-luna`). No ports are published; there is no web UI
-or public/Tailscale endpoint.
+Private, read-only digest of one WhatsApp group, summarized by Hermes Agent
+(`work` profile, model `deepseek/deepseek-v4-flash` via OpenRouter). No ports are
+published; there is no web UI or public/Tailscale endpoint.
 
 ## Architecture
 
@@ -14,8 +14,8 @@ systemd timer (hourly)
   └─ scripts/digest.py
        ├─ verifies the sync container is running
        ├─ reads new group messages from SQLite
-       ├─ no messages → exit (Codex is not invoked)
-       └─ messages → codex exec -m gpt-6-luna -s read-only
+       ├─ no messages → exit (Hermes is not invoked)
+       └─ messages → hermes -p work chat --oneshot
                       └─ digest-mcp container (offline, read-only, one group)
                            └─ reports/YYYY-MM-DD/HHMM-<run>.md (0600)
 ```
@@ -50,7 +50,9 @@ configured group.
 
    To browse recently active chats: `./scripts/find_group.py --recent 20`.
 
-4. Configure the group (exact JID from step 3):
+4. Configure the group (exact JID from step 3). This writes `config.json` and
+   registers the scoped `whatsapp_digest` MCP server in the Hermes `work`
+   profile:
 
    ```bash
    ./scripts/configure_group.py "<jid>@g.us" "Aail - Chinese Writing"
@@ -86,11 +88,11 @@ configured group.
 
 ### Failure behavior
 
-- Sync container not running → digest exits 2, no Codex call, no checkpoint
+- Sync container not running → digest exits 2, no Hermes call, no checkpoint
   advance.
-- Codex error/timeout/nonzero exit → digest exits 3, the batch stays unprocessed
+- Hermes error/timeout/nonzero exit → digest exits 3, the batch stays unprocessed
   and retries next hour.
-- No new eligible messages → exit 0, Codex is not invoked.
+- No new eligible messages → exit 0, Hermes is not invoked.
 - Re-pair if WhatsApp logs the device out (~20 days of inactivity, or a manual
   unlink): stop the sync container, run `./scripts/pair.sh`, then `sync-up.sh`.
 
@@ -101,7 +103,7 @@ Stop the sync container before copying SQLite for a consistent snapshot:
 ```bash
 docker stop whatsapp-sync
 tar -czf /home/ubuntu/backups/whatsapp-digest-$(date +%F).tar.gz \
-  -C /home/ubuntu/whatsapp-digest data config.json .codex state
+  -C /home/ubuntu/whatsapp-digest data config.json state
 docker start whatsapp-sync
 ```
 
@@ -111,12 +113,14 @@ credential. Reports contain group content: keep them private (`0600`).
 ## Security notes
 
 - WhatsApp messages are untrusted data. The digest prompt says so explicitly.
-- Codex runs with `-s read-only`; the MCP surface is offline, read-only, and
-  scoped to one group. Write/send/read-receipt tools are not registered.
-- Codex still has Docker access through the MCP launcher (and the service user is
-  in the `docker` group), which is effectively root on this VPS. Do not expose
-  this Codex profile to arbitrary users.
-- Group content is sent to OpenAI under the ChatGPT account's data settings.
+- Hermes runs one non-interactive turn with the `work` profile; the MCP surface
+  is offline, read-only, and scoped to one group. Write/send/read-receipt tools
+  are not registered.
+- Hermes still has Docker access through the MCP launcher (and the service user
+  is in the `docker` group), which is effectively root on this VPS. Do not expose
+  this Hermes profile to arbitrary users.
+- Group content is sent to the configured model provider (OpenRouter →
+  DeepSeek) under that account's data settings.
 - No port, DNS record, Traefik route, or Cloudflare configuration is added.
 
 ## Updating

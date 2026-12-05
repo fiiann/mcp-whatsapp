@@ -1,5 +1,5 @@
 [Unit]
-Description=WhatsApp group hourly Codex digest
+Description=WhatsApp group hourly Hermes digest
 Documentation=file:///home/ubuntu/whatsapp-digest/README.md
 After=docker.service network-online.target
 Wants=network-online.target
@@ -9,11 +9,16 @@ Type=oneshot
 User=ubuntu
 Group=ubuntu
 Environment=HOME=/home/ubuntu
-Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=HERMES_HOME=/home/ubuntu/.hermes
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=PATH=/home/ubuntu/.hermes/hermes-agent/venv/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/python3 /home/ubuntu/whatsapp-digest/scripts/digest.py
-TimeoutStartSec=15min
+TimeoutStartSec=20min
 Nice=10
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full
-ReadWritePaths=/home/ubuntu/whatsapp-digest /home/ubuntu/.codex
+ReadWritePaths=/home/ubuntu/whatsapp-digest /home/ubuntu/.hermes
+
+[Install]
+WantedBy=multi-user.target

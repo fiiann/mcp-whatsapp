@@ -1,5 +1,5 @@
 [Unit]
-Description=Run the WhatsApp group Codex digest every hour
+Description=Run the WhatsApp group Hermes digest every hour
 
 [Timer]
 OnCalendar=hourly

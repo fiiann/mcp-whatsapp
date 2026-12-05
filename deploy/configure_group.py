@@ -4,23 +4,67 @@
 Usage:
   configure_group.py "<group-jid>@g.us" "<group name>"
 
-Writes config.json and the project-scoped Codex MCP config, and trusts this
-project in ~/.codex/config.toml (backing it up once).
+Writes config.json and registers the scoped, offline digest MCP server in the
+Hermes profile used by the digest (default: work).
 """
 
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
-BASE = Path("/home/ubuntu/whatsapp-digest")
+BASE = Path(os.environ.get("WHATSAPP_DIGEST_HOME", "/home/ubuntu/whatsapp-digest"))
 DB = BASE / "data" / "messages.db"
 CONFIG = BASE / "config.json"
-CODEX_DIR = BASE / ".codex"
-CODEX_PROJECT_CONFIG = CODEX_DIR / "config.toml"
-CODEX_HOME_CONFIG = Path.home() / ".codex" / "config.toml"
-IMAGE = "whatsapp-digest:latest"
+IMAGE = os.environ.get("WHATSAPP_DIGEST_IMAGE", "whatsapp-digest:latest")
+HERMES_BIN = os.environ.get(
+    "HERMES_BIN", "/home/ubuntu/.hermes/hermes-agent/venv/bin/hermes"
+)
+HERMES_PROFILE = os.environ.get("WHATSAPP_DIGEST_HERMES_PROFILE", "work")
+MCP_NAME = "whatsapp_digest"
+
+
+def register_mcp(jid: str) -> bool:
+    hermes = shutil.which(HERMES_BIN) or HERMES_BIN
+    if not Path(hermes).exists():
+        print(f"hermes binary not found: {hermes}", file=sys.stderr)
+        return False
+
+    server_args = [
+        "run", "--rm", "-i",
+        "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges",
+        "-v", f"{BASE}/data:/data",
+        "-e", "MCP_WHATSAPP_STORE_DIR=/data",
+        IMAGE, "digest-mcp", "--group", jid,
+    ]
+    cmd = [
+        hermes, "-p", HERMES_PROFILE, "mcp", "add", MCP_NAME,
+        "--command", "docker",
+        "--connect-timeout", "30",
+        "--args", *server_args,
+    ]
+    # `mcp add` asks to overwrite an existing entry and then to enable all tools.
+    proc = subprocess.run(
+        cmd, input="y\ny\n", text=True, capture_output=True, timeout=180
+    )
+    output = (proc.stdout or "") + (proc.stderr or "")
+    if proc.returncode != 0 or "Saved" not in output:
+        print(output.strip(), file=sys.stderr)
+        print(
+            f"could not register MCP server '{MCP_NAME}' in profile "
+            f"'{HERMES_PROFILE}'; run manually: {' '.join(cmd)}",
+            file=sys.stderr,
+        )
+        return False
+    print(
+        f"registered MCP server '{MCP_NAME}' in Hermes profile "
+        f"'{HERMES_PROFILE}'"
+    )
+    return True
 
 
 def main() -> int:
@@ -55,36 +99,8 @@ def main() -> int:
     }, indent=2) + "\n")
     os.chmod(CONFIG, 0o600)
 
-    CODEX_DIR.mkdir(parents=True, exist_ok=True)
-    os.chmod(CODEX_DIR, 0o700)
-    CODEX_PROJECT_CONFIG.write_text(f"""[mcp_servers.whatsapp_digest]
-command = "docker"
-args = [
-  "run", "--rm", "-i",
-  "--cap-drop", "ALL",
-  "--security-opt", "no-new-privileges",
-  "-v", "{BASE}/data:/data",
-  "-e", "MCP_WHATSAPP_STORE_DIR=/data",
-  "{IMAGE}", "digest-mcp", "--group", "{jid}",
-]
-startup_timeout_sec = 30
-tool_timeout_sec = 60
-enabled_tools = ["list_group_messages", "get_group_metadata", "get_message_context"]
-default_tools_approval_mode = "approve"
-""")
-    os.chmod(CODEX_PROJECT_CONFIG, 0o600)
-
-    trust_block = f'[projects."{BASE}"]\ntrust_level = "trusted"\n'
-    text = CODEX_HOME_CONFIG.read_text() if CODEX_HOME_CONFIG.exists() else ""
-    if f'[projects."{BASE}"]' not in text:
-        backup = CODEX_HOME_CONFIG.with_suffix(".toml.bak-whatsapp")
-        if not backup.exists():
-            backup.write_text(text)
-            os.chmod(backup, 0o600)
-        with CODEX_HOME_CONFIG.open("a") as fh:
-            fh.write("\n" + trust_block)
-        os.chmod(CODEX_HOME_CONFIG, 0o600)
-        print(f"trusted project in {CODEX_HOME_CONFIG}")
+    if not register_mcp(jid):
+        return 3
 
     print(f"configured group {jid} ({stored_name}), stored messages={count}")
     print("next: ./scripts/sync-up.sh && sudo systemctl enable --now whatsapp-digest.timer")
